@@ -676,6 +676,7 @@ function viewSongPlay(id,slow){
   <div class="kfab" role="toolbar" aria-label="Cómo se ven los acordes">
    <button class="kfb" data-nott title="Cifrado: C D E o Do Re Mi"><b id="kfnot"></b></button>
    ${INST.id!=='bateria'?`<button class="kfb" data-easy="${EZ()?0:INST.id==='guitarra'?2:1}" aria-pressed="${EZ()>0}" title="Acordes fáciles"><b>Fácil</b></button>`:''}
+   <button class="kfb" data-asc aria-pressed="false" title="Que la pantalla avance sola, como un teleprompter"><b>Auto-scroll</b></button>
    <button class="kfb" data-stauto aria-pressed="${KAR.stage!==false}" title="Al tocar, abrir la letra en pantalla completa"><b>Escenario</b></button><button class="kfb" data-z="-1" aria-label="Letra más chica"><b>A−</b></button><button class="kfb" data-z="1" aria-label="Letra más grande"><b>A+</b></button></div>
   <div class="kchead">${INST.id!=='bateria'?`<div class="kcg"><span class="cl">Acordes</span><div class="seg" id="kez">${[[0,'Originales'],[1,'Sencillos'],...(INST.id==='guitarra'?[[2,'Fáciles']]:[])].map(([v,l])=>`<button data-easy="${v}" aria-pressed="false">${l}</button>`).join('')}</div></div>`:''}
    <div class="kcg"><span class="cl">Escuchar</span><div class="kmutes" id="kmutes"></div></div></div>
@@ -699,7 +700,7 @@ function viewSongPlay(id,slow){
    </div>
    <div class="ksg-bot"><div class="kprog"><i id="ksgp"></i></div><div class="ksg-tools"><button class="kmu" data-stchords>Acordes</button><button class="kmu" data-t="band"><span>Música</span></button><button class="kmu" data-stoptions aria-controls="ksgoptions" aria-expanded="false">${KIC.mas}Opciones</button></div><div class="ksg-ctl"><button class="kic" data-step="-1" aria-label="Renglón anterior">${KIC.prev}</button><button class="kplayb" data-stgo aria-label="Empezar">${IC.play}</button><button class="kic" data-step="1" aria-label="Renglón siguiente">${KIC.next}</button></div></div>
   </div>
-  <div class="kdock"><div class="kviews" role="tablist" aria-label="Vista">${[['letras','Letras'],['acordes','Acordes'],['formas','Formas'],['pistas','Pistas']].filter(([v])=>v!=='formas'||INST.id!=='bateria').map(([v,l])=>`<button role="tab" data-view="${v}" aria-selected="false">${KIC[v]}<span>${l}</span></button>`).join('')}</div>
+  <div class="kdock"><div class="kasc" id="kasc" hidden role="group" aria-label="Desplazamiento automático"><button class="kic" data-asc-go aria-label="Pausar o seguir">${IC.play}</button><div class="seg" id="kascsp">${[[18,'Lento'],[36,'Medio'],[64,'Rápido'],[100,'Muy rápido']].map(([v,l])=>`<button data-asc-sp="${v}" aria-pressed="false">${l}</button>`).join('')}</div><button class="kic" data-asc-fs aria-label="Pantalla completa">${KIC.full}</button><button class="kic" data-asc-x aria-label="Cerrar desplazamiento">${IC.x||'×'}</button></div><div class="kviews" role="tablist" aria-label="Vista">${[['letras','Letras'],['acordes','Acordes'],['formas','Formas'],['pistas','Pistas']].filter(([v])=>v!=='formas'||INST.id!=='bateria').map(([v,l])=>`<button role="tab" data-view="${v}" aria-selected="false">${KIC[v]}<span>${l}</span></button>`).join('')}</div>
   <div class="kbar"><div class="kprog"><i id="kprogi"></i></div><div class="kbrow"><span class="bd" id="kbd"></span><span class="tm" id="kpos">${st.beats}/4 · ${BSTYLES[gid()]} · listo</span>
    <div class="ktrans"><button class="kic" data-step="-1" aria-label="Renglón anterior">${KIC.prev}</button><button class="kplayb" id="kgo" aria-label="Empezar">${IC.play}</button><button class="kic" data-step="1" aria-label="Renglón siguiente">${KIC.next}</button></div>
    <div class="kbr"><button class="kpill" data-panel="tempo" aria-label="Tempo y tono"><b id="kpbpm"></b><small> bpm · </small><b id="kpkey"></b></button><button class="kic kmet ${KAR.met?'on':''}" data-t="met" aria-label="Metrónomo">${KIC.tempo}</button><button class="kic" data-stopen aria-label="Modo escenario, pantalla completa">${KIC.full}</button><button class="kic" id="kreset" aria-label="Desde el inicio">${KIC.restart}</button></div></div></div></div>
@@ -900,6 +901,26 @@ function viewSongPlay(id,slow){
       paint();
     };
     // al dar play se abre el modo escenario (si está activado); con grabación, solo si ya está sincronizada
+    // Desplazamiento automático (teleprompter): la página avanza sola a la velocidad elegida
+    const asc=$('#kasc',r);let ascOn=false,ascRun=false,ascRaf=0,ascT=0,ascAcc=0,ascSp=36;
+    try{const s=+localStorage.getItem('om-asc:v1');if(s>0)ascSp=s}catch(e){}
+    const ascPaint=()=>{$$('[data-asc-sp]',asc).forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.ascSp===ascSp)));const g=$('[data-asc-go]',asc);g.innerHTML=ascRun?(IC.pause||'❚❚'):IC.play;g.setAttribute('aria-label',ascRun?'Pausar':'Seguir');const f=$('[data-asc]',r);if(f)f.setAttribute('aria-pressed',String(ascOn));
+      const fs=$('[data-asc-fs]',asc);if(fs)fs.setAttribute('aria-label',document.fullscreenElement?'Salir de pantalla completa':'Pantalla completa')};
+    const ascFrame=t=>{if(!ascRun)return;const dt=Math.min(.25,(t-ascT)/1000);ascT=t;ascAcc+=ascSp*dt;const px=Math.floor(ascAcc);if(px>=1){ascAcc-=px;const y0=scrollY;window.scrollBy(0,px);if(Math.abs(scrollY-y0)<1&&scrollY>100){ascRun=false;ascPaint();return}}ascRaf=requestAnimationFrame(ascFrame)};
+    const ascPlay=()=>{if(ascRun)return;ascRun=true;ascT=performance.now();ascAcc=0;ascPaint();ascRaf=requestAnimationFrame(ascFrame)};
+    const ascPause=()=>{ascRun=false;cancelAnimationFrame(ascRaf);ascPaint()};
+    const ascOpen=()=>{ascOn=true;asc.hidden=false;ascPlay()};
+    const ascClose=()=>{ascOn=false;ascRun=false;cancelAnimationFrame(ascRaf);asc.hidden=true;ascPaint();try{if(document.fullscreenElement&&document.fullscreenElement!==stg)(document.exitFullscreen||document.webkitExitFullscreen).call(document)}catch(e){}};
+    const ascUser=e=>{if(ascRun&&(e.type!=='keydown'||/^(ArrowUp|ArrowDown|PageUp|PageDown| |Home|End)$/.test(e.key)))ascPause()};
+    ['wheel','touchstart','keydown'].forEach(n=>window.addEventListener(n,ascUser,{passive:true}));
+    const ascFs=()=>{try{if(document.fullscreenElement)(document.exitFullscreen||document.webkitExitFullscreen).call(document);else{const d=document.documentElement,fe=d.requestFullscreen||d.webkitRequestFullscreen;if(fe){const q=fe.call(d);if(q&&q.catch)q.catch(()=>toast('Tu navegador no dejó abrir la pantalla completa.'))}else toast('Tu navegador no permite pantalla completa aquí.')}}catch(e){}};
+    document.addEventListener('fullscreenchange',ascPaint);
+    asc.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+      if(b.dataset.ascGo!==undefined){ascRun?ascPause():ascPlay()}
+      else if(b.dataset.ascSp){ascSp=+b.dataset.ascSp;try{localStorage.setItem('om-asc:v1',String(ascSp))}catch(e){}ascPaint()}
+      else if(b.dataset.ascFs!==undefined)ascFs();
+      else if(b.dataset.ascX!==undefined)ascClose()});
+    ascPaint();
     $('#kgo',r).onclick=()=>{if(!running()&&KAR.stage!==false&&(!(O.use&&O.blob)||synced()))stgOpen();go()};
     $('#kreset',r).onclick=()=>{if(running())seqStop();bandStop();pos=0;clearHL();window.scrollTo({top:0,behavior:'smooth'});paint()};
     [kar,$('#kgrid',r)].forEach(box=>box.addEventListener('click',e=>{const l=e.target.closest('.kl,.kgrow,.kgly');if(!l)return;const g=lineIdx(+l.dataset.li);if(g<0)return;if(O.playing){const t=lineT(g);if(t!=null){O.el.currentTime=Math.max(0,t-.8);loopFrom.g=g;pos=g}return}const was=running();if(was){seqStop();bandStop()}pos=g;clearHL();setLine(+l.dataset.li);if(was)go();paint()}));
@@ -916,6 +937,7 @@ function viewSongPlay(id,slow){
         stgOffTxt();return}
       if(e.target.closest('[data-stoptions]')){stgOptions($('#ksgoptions',r).hidden);return}
       const so=e.target.closest('[data-stchords],[data-stdiagram]');if(so){const k=so.hasAttribute('data-stchords')?'stageChords':'stageDiagram';KAR[k]=KAR[k]===false;DB.kar=Object.assign({},KAR);save();stgControls();return}
+      if(e.target.closest('[data-asc]')){ascOn?ascClose():ascOpen();return}
       const sa=e.target.closest('[data-stauto]');if(sa){KAR.stage=KAR.stage===false;DB.kar=Object.assign({},KAR);save();sa.setAttribute('aria-pressed',String(KAR.stage!==false));toast(logo()+`<span>${KAR.stage!==false?'Al tocar se abre la letra en pantalla completa':'La letra se queda en la página al tocar'}</span>`);return}
       const vw=e.target.closest('[data-view]');if(vw){KAR.view=vw.dataset.view;DB.kar=Object.assign({},KAR);save();views();if(VIEW()==='acordes'&&pos)kgridAt(r,TL.lines[pos]?TL.lines[pos].start:0);return}
       const nt=e.target.closest('[data-nott]');if(nt){DB.notation=es()?'us':'es';save();$$('[data-not]',r).forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.not===DB.notation)));rerender();toolVals();return}
@@ -1170,6 +1192,6 @@ function viewSongPlay(id,slow){
       setTimeout(toolVals,0)});
     if(slow)openP('tempo');
     side();paint();spdTxt();if(!recMode())applyMix(false);views();
-    return()=>{document.removeEventListener('playstate',onState);window.removeEventListener('resize',onRz);document.removeEventListener('fullscreenchange',onFs);document.removeEventListener('keydown',stgKey);stgClose();BMIX={g:1,b:1,d:1};BDYN=1;if(SEQ.id==='kar')seqStop();bandStop();origStop();O.syncing=false;if(O.el){O.el.pause();O.el.remove&&O.el.remove()}if(O.url)URL.revokeObjectURL(O.url)};
+    return()=>{document.removeEventListener('playstate',onState);window.removeEventListener('resize',onRz);document.removeEventListener('fullscreenchange',onFs);document.removeEventListener('keydown',stgKey);ascClose();['wheel','touchstart','keydown'].forEach(n=>window.removeEventListener(n,ascUser));document.removeEventListener('fullscreenchange',ascPaint);stgClose();BMIX={g:1,b:1,d:1};BDYN=1;if(SEQ.id==='kar')seqStop();bandStop();origStop();O.syncing=false;if(O.el){O.el.pause();O.el.remove&&O.el.remove()}if(O.url)URL.revokeObjectURL(O.url)};
   }};
 }
