@@ -2169,7 +2169,7 @@ function bassAdaptView(v){
 }
 
 /* ---------- información de la beta y reporte sin datos personales ---------- */
-const OM_BETA_VERSION='v20261129131636';
+const OM_BETA_VERSION='v20261129132139';
 let OM_LAST_ERROR='';
 const OM_PREVIOUS_ONERROR=typeof window!=='undefined'?window.onerror:null;
 if(typeof window!=='undefined')window.onerror=function(message,source,line,column,error){
@@ -4414,7 +4414,7 @@ function viewSongEdit(id){
             src=cs;how=Fc.R.k&&Fc.R.sure?'acordes de cancionero, pasados al tono de tu grabación':'acordes de cancionero comprobados con tu audio';
             // inicio de cada renglón: el del alineado (exacto al pulso) salvo que la IA lo oiga claramente en otro lado
             const PL=F.TL.lines,byLi={};lyr.forEach(x=>{});const T=F.R.T,times=[],ends=[];let k=0;
-            F.P.lines.forEach((L,li)=>{if(!L.pieces)return;const ent=chartLineRef[k]||null;k++;let t=T[li];if(ent&&ent.t!=null&&(t==null||Math.abs(t-ent.t)>1.5))t=gridT(F.R.grid,Math.round(gridIdx(F.R.grid,ent.t)));times.push(t==null?null:+(+t).toFixed(3));ends.push(ent&&ent.e!=null?+ent.e.toFixed(2):null)});
+            F.P.lines.forEach((L,li)=>{if(!L.pieces)return;const ent=chartLineRef[k]||null;k++;let t=T[li];if(ent&&ent.t!=null&&(t==null||(Math.abs(t-ent.t)>1.5&&Math.abs(t-ent.t)<=15))){const nt=gridT(F.R.grid,Math.round(gridIdx(F.R.grid,ent.t))),pv=times.filter(v=>v!=null).pop(),nl=F.TL.lines[F.TL.lines.findIndex(q=>q.li===li)+1],nx=nl?T[nl.li]:null;if((pv==null||nt>pv+.3)&&(nx==null||nt<nx-.3))t=nt}times.push(t==null?null:+(+t).toFixed(3));ends.push(ent&&ent.e!=null?+ent.e.toFixed(2):null)});
             E.sync={mode:'chart',times,ends,grid:F.R.grid,bpm:Math.round(A.bpm),dur:x.length/sr,anc:{a:F.R.anc||[],sig:F.sig}}}}
         ta.value=src;E.touched={};E.audio=f;prev();
         const n=new Set((src.match(/\[[^\]]+\]/g)||[]).filter(c=>chParse(c.slice(1,-1)))).size;
@@ -5022,11 +5022,13 @@ function viewSongPlay(id,slow){
       try{const sung=TL.lines.map((L,g)=>({g,t:P.lines[L.li].pieces.map(p=>(p.sp?' ':'')+p.text).join('').replace(/\s+/g,' ').trim()})).filter(x=>x.t);
         if(!sung.length)throw new Error('Esta canción no tiene letra para revisar.');
         const times=await iaLineTimes(O.blob,sung.map(x=>x.t)),T=Object.assign({},DB.ksync[SK()]||{}),snap=t=>O.grid?gridT(O.grid,Math.round(gridIdx(O.grid,t))):t;let n=0,heard=0;
-        sung.forEach((x,i)=>{const ta=times[i];if(ta==null||ta<0)return;heard++;const L=TL.lines[x.g],cur=T[L.li]??lineRaw(x.g);
-          if(cur==null||Math.abs(cur-ta)>1.2){const nt=+snap(ta).toFixed(3),pv=TL.lines.slice(0,x.g).map(q=>T[q.li]).filter(v=>v!=null).pop(),nx=TL.lines.slice(x.g+1).map(q=>T[q.li]).find(v=>v!=null);
-            if((pv==null||nt>pv+.3)&&(nx==null||nt<nx-.3||Math.abs((nx??0)-ta)>1.2)){T[L.li]=nt;n++}}});
-        // en orden: si algo quedó al revés, se quita el renglón que no cuadra (se recalcula con el pulso)
-        let last=-1;TL.lines.forEach(L=>{const v=T[L.li];if(v==null)return;if(v<=last+.2)delete T[L.li];else last=v});
+        /* la IA a veces da tiempos disparatados: solo se aceptan correcciones cercanas (≤15 s) que no rompan el orden
+           con los renglones vecinos, y nunca se borran renglones (un solo dato malo dejaba la letra trabada) */
+        let cand=[];sung.forEach((x,i)=>{const ta=times[i];if(ta==null||ta<0)return;heard++;const cur=T[TL.lines[x.g].li]??lineRaw(x.g),d=cur==null?1e9:Math.abs(cur-ta);
+          if(d>1.2&&d<=15)cand.push({g:x.g,nt:+snap(ta).toFixed(3)})});
+        // varias pasadas: si todo un tramo va corrido, cada renglón se va pudiendo mover cuando su vecino ya se movió
+        for(let more=true;more;){more=false;cand=cand.filter(({g,nt})=>{const pv=TL.lines.slice(0,g).map(q=>T[q.li]).filter(v=>v!=null).pop(),nx=TL.lines.slice(g+1).map(q=>T[q.li]).find(v=>v!=null);
+          if((pv!=null&&nt<=pv+.3)||(nx!=null&&nt>=nx-.3))return true;T[TL.lines[g].li]=nt;n++;more=true;return false})}
         if(!heard)throw new Error('La IA no reconoció la letra en la grabación.');
         DB.ksync[SK()]=T;save();buildO();clearHL();pos=0;
         toast(logo()+`<span>${n?`La IA corrigió ${n} renglón${n>1?'es':''}`:'La IA revisó la sincronización: todo cuadra'}. Toca Empezar.</span>`,4000)}
