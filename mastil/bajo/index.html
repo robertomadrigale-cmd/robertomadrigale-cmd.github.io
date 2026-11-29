@@ -1294,6 +1294,11 @@ html.pulse-on .ksg-lines{padding:0 52px}
 .ksg-bot{display:flex;flex-direction:column;gap:10px;align-items:center}
 .ksg-bot .kprog{width:min(720px,100%);border-radius:3px;background:rgba(255,255,255,.14)}
 .ksg-bot .kprog i{background:var(--sung)}
+.ksg-wait{display:flex;flex-direction:column;align-items:center;gap:10px;margin:0 auto 14px;width:min(420px,100%);font-weight:700;font-size:1.1rem;color:var(--sung)}
+.ksg-wait[hidden]{display:none}
+.ksg-wait .kprog{width:100%;height:6px;border-radius:3px;background:rgba(255,255,255,.14);overflow:hidden}
+.ksg-wait .kprog i{display:block;height:100%;background:var(--sung)}
+.ksg-wait .kmu{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.2);color:#fff}
 .ksg-ctl{display:flex;align-items:center;gap:14px}
 @keyframes ksgIn{from{transform:translateY(18px);opacity:.6}to{transform:none;opacity:1}}
 @media(prefers-reduced-motion:reduce){.ksg-row.cur{animation:none}}
@@ -2164,7 +2169,7 @@ function bassAdaptView(v){
 }
 
 /* ---------- información de la beta y reporte sin datos personales ---------- */
-const OM_BETA_VERSION='v20261128201425';
+const OM_BETA_VERSION='v20261129131636';
 let OM_LAST_ERROR='';
 const OM_PREVIOUS_ONERROR=typeof window!=='undefined'?window.onerror:null;
 if(typeof window!=='undefined')window.onerror=function(message,source,line,column,error){
@@ -4162,7 +4167,10 @@ function songParse(src){
   const S={title:'Sin título',artist:'',key:null,bpm:90,time:'4/4',bpl:1,cpb:.5,bps:null,style:null,pickup:0,lines:[],chords:[],all:[],hasMel:false,set:{}};
   const seen={};
   normalizePaste(src).split('\n').forEach(raw=>{
-    const l=raw.replace(/\s+$/,'');
+    let l=raw.replace(/\s+$/,'');
+    // «[C] [Am] x2» (renglón solo de acordes con repetición): no es letra, los acordes se tocan esas veces
+    const rep=/^(\s*(?:\[[^\]]+\]\s*)+)\(?\s*(?:[x×]\s*([2-8])|([2-8])\s*[x×])\s*\)?$/i.exec(l);
+    if(rep)l=Array(+(rep[2]||rep[3])).fill(rep[1].trim()).join(' ');
     if(/^\s*(\{[^}]*\}\s*)+$/.test(l)){l.replace(/\{\s*(\w+)\s*:?\s*([^}]*?)\s*\}/g,(_,k0,v)=>{const k=k0.toLowerCase();
       S.set[k]=1;if(k==='title'||k==='t')S.title=v;else if(k==='artist'||k==='a'||k==='st'||k==='subtitle')S.artist=v;else if(k==='key')S.key=chParse(v);
       else if(k==='bpm'||k==='tempo')S.bpm=Math.max(40,Math.min(220,+v||90));else if(k==='time')S.time=/^[234]\/4$/.test(v)?v:/^6\/8$/.test(v)?'3/4':'4/4';
@@ -4567,6 +4575,7 @@ function viewSongPlay(id,slow){
     <p class="cap" id="ksgmixlabel"></p><div class="kmutes" id="ksgmutes"></div>
     <p class="cap">¿La letra va adelantada o atrasada?</p><div class="ksg-toggles ksg-off"><button class="kmu" data-stoff="-1" aria-label="Encender la letra antes">‹ Antes</button><b id="ksgoff" aria-live="polite">0.00 s</b><button class="kmu" data-stoff="1" aria-label="Encender la letra después">Después ›</button></div>
    </div>
+   <div class="ksg-wait" id="ksgwait" hidden><span id="ksgwt"></span><div class="kprog"><i id="ksgwp"></i></div><button class="kmu" data-stskip>Saltar a la letra</button></div>
    <div class="ksg-bot"><div class="kprog"><i id="ksgp"></i></div><div class="ksg-tools"><button class="kmu" data-stchords>Acordes</button><button class="kmu" data-t="band"><span>Música</span></button><button class="kmu" data-stoptions aria-controls="ksgoptions" aria-expanded="false">${KIC.mas}Opciones</button></div><div class="ksg-ctl"><button class="kic" data-step="-1" aria-label="Renglón anterior">${KIC.prev}</button><button class="kplayb" data-stgo aria-label="Empezar">${IC.play}</button><button class="kic" data-step="1" aria-label="Renglón siguiente">${KIC.next}</button></div></div>
   </div>
   <div class="kdock"><div class="kasc" id="kasc" hidden role="group" aria-label="Desplazamiento automático"><button class="kic" data-asc-go aria-label="Pausar o seguir">${IC.play}</button><div class="seg" id="kascsp">${[[4,'1'],[8,'2'],[14,'3'],[24,'4'],[40,'5'],[65,'6']].map(([v,l])=>`<button data-asc-sp="${v}" aria-pressed="false" aria-label="Velocidad ${l}">${l}</button>`).join('')}</div><button class="kic" data-asc-fs aria-label="Pantalla completa">${KIC.full}</button><button class="kic" data-asc-x aria-label="Cerrar desplazamiento">${IC.x||'×'}</button></div><div class="kviews" role="tablist" aria-label="Vista">${[['letras','Letras'],['acordes','Acordes'],['formas','Formas'],['pistas','Pistas']].filter(([v])=>v!=='formas'||INST.id!=='bateria').map(([v,l])=>`<button role="tab" data-view="${v}" aria-selected="false">${KIC[v]}<span>${l}</span></button>`).join('')}</div>
@@ -4799,6 +4808,7 @@ function viewSongPlay(id,slow){
     r.addEventListener('click',e=>{
       if(e.target.closest('[data-stopen]')){stgOpen();return}
       if(e.target.closest('[data-stx]')){stgClose();return}
+      if(e.target.closest('[data-stskip]')){if(O.playing&&WAIT){O.el.currentTime=Math.max(0,WAIT.to-2.5);O.last=-99}return}
       if(e.target.closest('[data-stgo]')){go();return}
       const sof=e.target.closest('[data-stoff]');if(sof){const d=+sof.dataset.stoff;
         if(recMode()){DB.ksyncOff=DB.ksyncOff||{};DB.ksyncOff[SK()]=+((+DB.ksyncOff[SK()]||0)+d*.05).toFixed(2);save();buildO();O.last=-99}
@@ -4963,10 +4973,19 @@ function viewSongPlay(id,slow){
       else if(e.type==='chord'){if(e.p!==curCh){curCh=e.p;const k=$('#ksch',r);if(k)k.innerHTML=chNow()}$$('.pc.now',kar).forEach(x=>x.classList.remove('now'));const p=$(`.kl[data-li="${e.li}"] .pc[data-pi="${e.pi}"]`,kar);if(p)p.classList.add('now');formsChord(e);stgMark('chord',e)}})};
     const repaintTo=now=>{clearHL();const g=curLine(now);for(let i=0;i<g;i++){const e=$(`.kl[data-li="${TL.lines[i].li}"]`,kar);if(e)e.classList.add('past')}applyUntil(-1e9,now)};
     const loopFrom={g:0};
+    // intros, solos e interludios: sin letra por varios segundos la pantalla parecía trabada; se avisa cuánto falta
+    let WAIT=null;
+    const waitUI=now=>{const box=$('#ksgwait',r);let nx=null,pv=null;
+      if(now!=null)for(const o of OEV){if(o.e.type!=='lit')continue;if(o.t>now){nx=o;break}pv=o}
+      const from=pv?pv.t+(pv.sd||.6):0;
+      if(!nx||nx.t-from<6||now<(pv?from+1:0)||nx.t-now<.3){if(WAIT){WAIT=null;box.hidden=true}return}
+      const s=Math.ceil((nx.t-now)/(st.sp||1)),txt=`La letra entra en ${s} s`;WAIT={to:nx.t};box.hidden=false;
+      const t=$('#ksgwt',r);if(t.textContent!==txt){t.textContent=txt;$('#kpos',r).textContent=txt}
+      $('#ksgwp',r).style.width=Math.max(0,Math.min(1,(now-from)/(nx.t-from)))*100+'%'};
     // reloj suave: currentTime avanza a saltos en varios navegadores; entre saltos se estima con el reloj del sistema
     const frame=()=>{if(!O.playing)return;const el=O.el,mt=el.currentTime,pn=performance.now();if(mt!==O.mt){O.mt=mt;O.pt=pn}let est=mt;
       if(!el.paused&&!el.seeking&&el.readyState>=3)est+=Math.min(.05,(pn-O.pt)/1000)*(el.playbackRate||1);const now=est-karMediaLat(el)*(el.playbackRate||1);
-      if(Math.abs(now-O.last)>.6){repaintTo(now)}else applyUntil(O.last,now);O.last=now;
+      if(Math.abs(now-O.last)>.6){repaintTo(now)}else applyUntil(O.last,now);O.last=now;waitUI(now);
       // pulso, metrónomo y rasgueo iluminado: siguen los pulsos reales de la grabación
       const g=curLine(now);if(g<0)stemHead(null,now);if(g>=0){const lb=songBeatO(now)??TL.lines[g].start,bt=st.beats,bi=Math.floor(lb+1e-3);viewBeat(lb,now);
         if(O.lastBeat!==null&&bi!==O.lastBeat&&bi>O.lastBeat){const isBar=((bi%bt)+bt)%bt===0;beatPulse(r,isBar);if(KAR.met)tick(AC.currentTime+.005,isBar?'acc':'beat',isBar?'bar':'beat');else pulseBeat(isBar)}
@@ -4981,7 +5000,7 @@ function viewSongPlay(id,slow){
       if(!synced()){autoSync();return}
       build();buildO();const el=mediaEl();applyMix(false);el.playbackRate=st.sp;el.muted=!KAR.band;loopFrom.g=pos;const t0=lineT(pos);el.currentTime=pos>0&&t0!=null?Math.max(0,t0-1.2):0;
       O.last=-99;O.mt=NaN;O.lastBeat=null;clearHL();el.play().then(()=>{O.playing=true;paint();document.dispatchEvent(new Event('playstate'));frame()}).catch(()=>toast('No se pudo reproducir este archivo en tu navegador.'))};
-    const origStop=()=>{O.playing=false;cancelAnimationFrame(O.raf);if(O.el)O.el.pause();$$('.kpat .sl.on',r).forEach(x=>x.classList.remove('on'))};
+    const origStop=()=>{O.playing=false;cancelAnimationFrame(O.raf);waitUI(null);if(O.el)O.el.pause();$$('.kpat .sl.on',r).forEach(x=>x.classList.remove('on'))};
     // sincronizar sola: la app escucha el archivo, encuentra el pulso y alinea los acordes de la canción
     const autoSync=async()=>{if(!O.blob)return;if(O.busy){toast('Sigo escuchando la canción…');return}
       if(O.playing)origStop();if(O.syncing){O.syncing=false;if(O.el)O.el.pause();syncPaint()}
