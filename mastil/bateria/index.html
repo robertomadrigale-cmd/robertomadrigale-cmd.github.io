@@ -2513,7 +2513,7 @@ function importOld(){
 }
 
 /* ---------- información de la beta y reporte sin datos personales ---------- */
-const OM_BETA_VERSION='v20261129132139';
+const OM_BETA_VERSION='v20261129234927';
 let OM_LAST_ERROR='';
 const OM_PREVIOUS_ONERROR=typeof window!=='undefined'?window.onerror:null;
 if(typeof window!=='undefined')window.onerror=function(message,source,line,column,error){
@@ -2575,7 +2575,7 @@ async function cloudInit(){
     CLOUD.app=M.initializeApp(FIREBASE_CONFIG);CLOUD.auth=M.getAuth(CLOUD.app);CLOUD.db=FIRESTORE_DB?M.getFirestore(CLOUD.app,FIRESTORE_DB):M.getFirestore(CLOUD.app);
     if(window.__FB_EMU){M.connectAuthEmulator(CLOUD.auth,window.__FB_EMU.auth,{disableWarnings:true});M.connectFirestoreEmulator(CLOUD.db,window.__FB_EMU.host,window.__FB_EMU.port)}
     try{await M.getRedirectResult(CLOUD.auth)}catch(e){}
-    M.onAuthStateChanged(CLOUD.auth,async u=>{CLOUD.user=u;CLOUD.ready=true;CLOUD.groups=null;if(u){welcomeClose(true);try{await cloudPull()}catch(e){CLOUD.err=cloudMsg(e);CLOUD.serr=CLOUD.err;console.warn('nube',e)}cloudListen()}else{cloudUnlisten();CLOUD.group=null;welcomeShow()}cloudRefresh()});
+    M.onAuthStateChanged(CLOUD.auth,async u=>{CLOUD.user=u;CLOUD.ready=true;CLOUD.groups=null;if(u){welcomeClose(true);try{await cloudTO(cloudPull(),45000)}catch(e){CLOUD.err=e&&e.msg||cloudMsg(e);CLOUD.serr=CLOUD.err;console.warn('nube',e)}cloudListen()}else{cloudUnlisten();CLOUD.group=null;welcomeShow()}cloudRefresh()});
   }catch(e){CLOUD.err='No se pudo conectar con la nube. Revisa tu internet.';CLOUD.ready=true;cloudRefresh()}
 }
 function cloudRefresh(){const h=location.hash;if(h===''||h==='#/'||h.startsWith('#/cuenta'))route()}
@@ -2675,11 +2675,12 @@ async function pushMain(){
   await M.setDoc(uref(),data,{mergeFields:mf});CLOUD.rm=j;CLOUD.legacy=false;
   if(CLOUD.group)await M.setDoc(M.doc(CLOUD.db,'groups',CLOUD.group,'members',u.uid),{name:u.displayName||u.email||'Alumno',photo:u.photoURL||'',lastSeen:M.serverTimestamp(),[INST.cloud.stats]:memberStats()},{merge:true});
 }
+const cloudTO=(pr,ms,msg)=>Promise.race([pr,new Promise((_,no)=>setTimeout(()=>no({code:'x',msg:msg||'La nube tarda en responder. Revisa tu internet e intenta de nuevo.'}),ms))]);
 async function cloudPush(now){
   if(!CLOUD.user)return;
   if(!now){clearTimeout(CLOUD.pushT);CLOUD.pushT=setTimeout(()=>cloudPush(true).catch(()=>{}),1500);return}
-  clearTimeout(CLOUD.pushT);if(CLOUD.pushing){CLOUD.again=true;return CLOUD.pushing}
-  CLOUD.pushing=(async()=>{try{await pushSongs();await pushMain();CLOUD.last=Date.now();CLOUD.serr='';syncInfo()}
+  clearTimeout(CLOUD.pushT);if(CLOUD.pushing){CLOUD.again=true;return CLOUD.pushing}CLOUD.pushAt=Date.now();
+  CLOUD.pushing=(async()=>{try{await cloudTO((async()=>{await pushSongs();await pushMain()})(),60000);CLOUD.last=Date.now();CLOUD.serr='';syncInfo()}
     catch(e){CLOUD.serr=e&&e.msg?e.msg:cloudMsg(e);console.warn('nube',e);syncInfo();throw e}
     finally{CLOUD.pushing=null;if(CLOUD.again){CLOUD.again=false;cloudPush()}}})();
   return CLOUD.pushing;
@@ -2705,13 +2706,19 @@ function syncRemote(songs){
 function syncFlush(){clearTimeout(CLOUD.stT);if(syncStamp())persist();if(CLOUD.user)cloudPush(true).catch(()=>{})}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')syncFlush()});
 addEventListener('pagehide',syncFlush);
-async function cloudSyncNow(){if(!CLOUD.user)return;syncStamp();await cloudPull();cloudListen()}
+async function cloudSyncNow(){if(!CLOUD.user)throw{code:'x',msg:'No has entrado a tu cuenta.'};syncStamp();if(CLOUD.pushing&&Date.now()-(CLOUD.pushAt||0)>60000){CLOUD.pushing=null}await cloudTO(cloudPull(),30000);cloudListen();CLOUD.last=Date.now();CLOUD.serr=''}
 function syncInfo(){const e=document.getElementById('clsync');if(e)e.innerHTML=syncTxt()}
 function syncTxt(){if(CLOUD.serr)return`<span class="msg err" style="margin:0">${esc(CLOUD.serr)}</span>`;if(!CLOUD.last)return'Sincronizando…';const s=Math.round((Date.now()-CLOUD.last)/1000);return'Sincronizado '+(s<60?'hace un momento':s<3600?`hace ${Math.round(s/60)} min`:`hace ${Math.round(s/3600)} h`)}
 const _localSave=save;save=function(){_localSave.apply(this,arguments);clearTimeout(CLOUD.stT);CLOUD.stT=setTimeout(syncFlush,600)};
 async function cloudGoogle(){
   const M=CLOUD.M,pr=new M.GoogleAuthProvider();pr.setCustomParameters({prompt:'select_account'});
   try{await M.signInWithPopup(CLOUD.auth,pr)}catch(e){if(e&&(e.code==='auth/popup-blocked'||e.code==='auth/operation-not-supported-in-this-environment'))await M.signInWithRedirect(CLOUD.auth,pr);else throw e}
+}
+async function cloudSignOut(){
+  clearTimeout(CLOUD.pushT);clearTimeout(CLOUD.stT);if(syncStamp())persist();
+  if(CLOUD.user)cloudPush(true).catch(()=>{});   // lo pendiente se intenta subir, sin esperar
+  try{await cloudTO(CLOUD.M.signOut(CLOUD.auth),8000)}catch(e){console.warn('nube: cerrar sesión',e)}
+  cloudUnlisten();CLOUD.user=null;CLOUD.group=null;CLOUD.groups=null;CLOUD.pushing=null;CLOUD.serr='';CLOUD.last=0;
 }
 async function cloudEmail(email,pass,create){const M=CLOUD.M;if(create){const c=await M.createUserWithEmailAndPassword(CLOUD.auth,email,pass);const n=email.split('@')[0];await M.updateProfile(c.user,{displayName:n})}else await M.signInWithEmailAndPassword(CLOUD.auth,email,pass)}
 const genCode=()=>Array.from({length:6},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random()*32)]).join('');
@@ -2780,7 +2787,7 @@ function viewAccount(){
    </div>`,mount:cloudMount};
   return{title:'Cuenta',back:'#/',html:`
    <div class="lhead"><h1>Tu cuenta</h1><p class="sub">${esc(u.displayName||'')} ${u.email?'· '+esc(u.email):''}</p></div>
-   <div class="card"><h3>Progreso en la nube</h3><p class="cap" style="margin:4px 0 0">Se guarda solo cada vez que avanzas. Entra con la misma cuenta en otro dispositivo y verás el mismo progreso.</p><p class="cap" id="clsync" style="margin:8px 0 0">${syncTxt()}</p><div class="row" style="margin-top:10px"><button class="btn sm" data-cl="sync">Sincronizar ahora</button><button class="btn sm" data-cl="out">Cerrar sesión</button></div></div>
+   <div class="card"><h3>Progreso en la nube</h3><p class="cap" style="margin:4px 0 0">Se guarda solo cada vez que avanzas. Entra con la misma cuenta en otro dispositivo y verás el mismo progreso.</p><p class="cap" id="clsync" style="margin:8px 0 0">${syncTxt()}</p><div class="row" style="margin-top:10px"><button class="btn sm" data-cl="sync">Sincronizar ahora</button><button class="btn sm" data-cl="out">Cerrar sesión</button></div><p class="msg err" id="clerr" hidden></p></div>
    <div class="card" style="display:flex;flex-direction:column;gap:10px"><h3>Soy alumno</h3>
     ${CLOUD.group?`<p class="cap" style="margin:0">Estás en la clase <b id="clgname">${CLOUD.group}</b>. Tu maestro ve tus ejercicios, minutos y racha.</p><div class="row"><button class="btn sm" data-cl="leave">Salir de la clase</button></div>`
      :`<p class="cap" style="margin:0">Escribe el código de 6 letras que te dio tu maestro.</p><div class="row"><input id="clcode" class="inp" maxlength="8" placeholder="Código" style="width:150px;text-transform:uppercase"><button class="btn" data-cl="join">Unirme</button></div>`}
@@ -2789,8 +2796,7 @@ function viewAccount(){
     <p class="cap" style="margin:0">Crea una clase y comparte el código con tus alumnos. Verás quién practica, cuántos minutos y en qué lección va.</p>
     <div class="row"><input id="clgnew" class="inp" maxlength="40" placeholder="Nombre de la clase" style="flex:1;min-width:160px"><button class="btn" data-cl="create">Crear clase</button></div>
     <div id="clgroups"><p class="cap">Cargando tus clases…</p></div>
-   </div>
-   <p class="msg err" id="clerr" hidden></p>`,mount:cloudMount};
+   </div>`,mount:cloudMount};
 }
 function groupsHTML(gs){
   if(!gs.length)return'<p class="cap">Todavía no tienes clases.</p>';
@@ -2799,17 +2805,20 @@ function groupsHTML(gs){
 }
 function cloudMount(r){
   const err=t=>{const e=$('#clerr',r);if(e){e.hidden=!t;e.textContent=t||''}};
-  const busy=async(fn)=>{if(CLOUD.busy)return;CLOUD.busy=true;err('');try{await fn()}catch(e){err(e&&e.msg?e.msg:cloudMsg(e))}finally{CLOUD.busy=false}};
+  // cada botón muestra que está trabajando; si algo falla, el aviso sale junto a él (y en un aviso flotante)
+  const BUSY={};
+  const busy=async(fn,b,txt)=>{const k=b&&b.dataset.cl||'x';if(BUSY[k])return;BUSY[k]=1;err('');const old=b&&b.innerHTML;if(b){b.disabled=true;if(txt)b.textContent=txt}
+    try{await fn()}catch(e){const t=e&&e.msg?e.msg:cloudMsg(e);err(t);toast(t,5000)}finally{BUSY[k]=0;if(b&&b.isConnected){b.disabled=false;b.innerHTML=old}}};
   if(CLOUD.user){
     if(CLOUD.group)cloudGroupName(CLOUD.group).then(n=>{const e=$('#clgname',r);if(e&&n)e.textContent=n+' ('+CLOUD.group+')'});
     (CLOUD.groups?Promise.resolve(CLOUD.groups):cloudMyGroups()).then(gs=>{CLOUD.groups=gs;const e=$('#clgroups',r);if(e)e.innerHTML=groupsHTML(gs)}).catch(e=>{const el=$('#clgroups',r);if(el)el.innerHTML=`<p class="msg err">${cloudMsg(e)}</p>`});
   }
   r.addEventListener('click',e=>{
     const b=e.target.closest('[data-cl]');if(!b)return;const k=b.dataset.cl;
-    if(k==='google')busy(cloudGoogle);
+    if(k==='google')busy(cloudGoogle,b);
     else if(k==='in'||k==='new')busy(()=>cloudEmail($('#clmail',r).value.trim(),$('#clpass',r).value,k==='new'));
-    else if(k==='out')busy(async()=>{syncFlush();await CLOUD.M.signOut(CLOUD.auth)});
-    else if(k==='sync')busy(async()=>{const e=$('#clsync',r);if(e)e.textContent='Sincronizando…';await cloudSyncNow();syncInfo();toast('Listo: todo está sincronizado.')});
+    else if(k==='out')busy(async()=>{await cloudSignOut();toast('Cerraste sesión. Tu progreso sigue en este dispositivo.');route()},b,'Cerrando sesión…');
+    else if(k==='sync')busy(async()=>{const e=$('#clsync',r);if(e)e.textContent='Sincronizando…';try{await cloudSyncNow()}finally{syncInfo()}toast('Listo: todo está sincronizado.')},b,'Sincronizando…');
     else if(k==='join')busy(async()=>{const n=await cloudJoin($('#clcode',r).value);toast(`Te uniste a la clase «${esc(n)}».`);cloudRefresh()});
     else if(k==='leave')busy(()=>cloudLeave());
     else if(k==='create')busy(async()=>{const n=$('#clgnew',r).value.trim();if(!n)throw{msg:'Ponle nombre a la clase.'};const c=await cloudCreateGroup(n);toast(`Clase creada. Código: ${c}`,5000);cloudRefresh()});
