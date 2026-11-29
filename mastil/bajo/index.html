@@ -1261,6 +1261,7 @@ html.welcome-on{overflow:hidden}
 .kasc .seg button{white-space:nowrap}
 .kasc .kic{flex:0 0 auto}
 html.kstage-on .kasc{display:none}
+.kic.kascb.on{background:color-mix(in srgb,var(--accent) 26%,transparent);color:var(--accent-text,var(--accent))}
 /* ===================== modo escenario: la letra a pantalla completa ===================== */
 .kstage{--sung:#ffcf4a;--unsung:rgba(255,255,255,.42);position:fixed;inset:0;z-index:80;display:flex;flex-direction:column;background:radial-gradient(120% 80% at 50% 0%,color-mix(in srgb,var(--accent) 22%,#07080b) 0%,#07080b 60%),#07080b;color:#fff;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 .kstage[hidden]{display:none}
@@ -2163,7 +2164,7 @@ function bassAdaptView(v){
 }
 
 /* ---------- información de la beta y reporte sin datos personales ---------- */
-const OM_BETA_VERSION='v20261128200545';
+const OM_BETA_VERSION='v20261128201134';
 let OM_LAST_ERROR='';
 const OM_PREVIOUS_ONERROR=typeof window!=='undefined'?window.onerror:null;
 if(typeof window!=='undefined')window.onerror=function(message,source,line,column,error){
@@ -4571,7 +4572,7 @@ function viewSongPlay(id,slow){
   <div class="kdock"><div class="kasc" id="kasc" hidden role="group" aria-label="Desplazamiento automático"><button class="kic" data-asc-go aria-label="Pausar o seguir">${IC.play}</button><div class="seg" id="kascsp">${[[18,'Lento'],[36,'Medio'],[64,'Rápido'],[100,'Muy rápido']].map(([v,l])=>`<button data-asc-sp="${v}" aria-pressed="false">${l}</button>`).join('')}</div><button class="kic" data-asc-fs aria-label="Pantalla completa">${KIC.full}</button><button class="kic" data-asc-x aria-label="Cerrar desplazamiento">${IC.x||'×'}</button></div><div class="kviews" role="tablist" aria-label="Vista">${[['letras','Letras'],['acordes','Acordes'],['formas','Formas'],['pistas','Pistas']].filter(([v])=>v!=='formas'||INST.id!=='bateria').map(([v,l])=>`<button role="tab" data-view="${v}" aria-selected="false">${KIC[v]}<span>${l}</span></button>`).join('')}</div>
   <div class="kbar"><div class="kprog"><i id="kprogi"></i></div><div class="kbrow"><span class="bd" id="kbd"></span><span class="tm" id="kpos">${st.beats}/4 · ${BSTYLES[gid()]} · listo</span>
    <div class="ktrans"><button class="kic" data-step="-1" aria-label="Renglón anterior">${KIC.prev}</button><button class="kplayb" id="kgo" aria-label="Empezar">${IC.play}</button><button class="kic" data-step="1" aria-label="Renglón siguiente">${KIC.next}</button></div>
-   <div class="kbr"><button class="kpill" data-panel="tempo" aria-label="Tempo y tono"><b id="kpbpm"></b><small> bpm · </small><b id="kpkey"></b></button><button class="kic kmet ${KAR.met?'on':''}" data-t="met" aria-label="Metrónomo">${KIC.tempo}</button><button class="kic" data-stopen aria-label="Modo escenario, pantalla completa">${KIC.full}</button><button class="kic" id="kreset" aria-label="Desde el inicio">${KIC.restart}</button></div></div></div></div>
+   <div class="kbr"><button class="kpill" data-panel="tempo" aria-label="Tempo y tono"><b id="kpbpm"></b><small> bpm · </small><b id="kpkey"></b></button><button class="kic kmet ${KAR.met?'on':''}" data-t="met" aria-label="Metrónomo">${KIC.tempo}</button><button class="kic kascb" data-asc aria-pressed="false" aria-label="Auto-scroll: la pantalla avanza sola">${KI('<path d="M12 4v13M6 12l6 6 6-6M6 21h12"/>')}</button><button class="kic" data-stopen aria-label="Modo escenario, pantalla completa">${KIC.full}</button><button class="kic" id="kreset" aria-label="Desde el inicio">${KIC.restart}</button></div></div></div></div>
   </div>`,
   mount(r){
     const kr=$('#kretoplay',r);if(kr)kr.onclick=()=>{RETO_PICK='song:'+id+':'+st.shift;location.hash='#/practicar/reto'};
@@ -4772,7 +4773,7 @@ function viewSongPlay(id,slow){
     // Desplazamiento automático (teleprompter): la página avanza sola a la velocidad elegida
     const asc=$('#kasc',r);let ascOn=false,ascRun=false,ascRaf=0,ascT=0,ascAcc=0,ascSp=36;
     try{const s=+localStorage.getItem('om-asc:v1');if(s>0)ascSp=s}catch(e){}
-    const ascPaint=()=>{$$('[data-asc-sp]',asc).forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.ascSp===ascSp)));const g=$('[data-asc-go]',asc);g.innerHTML=ascRun?(IC.pause||'❚❚'):IC.play;g.setAttribute('aria-label',ascRun?'Pausar':'Seguir');const f=$('[data-asc]',r);if(f)f.setAttribute('aria-pressed',String(ascOn));
+    const ascPaint=()=>{$$('[data-asc-sp]',asc).forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.ascSp===ascSp)));const g=$('[data-asc-go]',asc);g.innerHTML=ascRun?(IC.pause||'❚❚'):IC.play;g.setAttribute('aria-label',ascRun?'Pausar':'Seguir');$$('[data-asc]',r).forEach(f=>{f.setAttribute('aria-pressed',String(ascOn));f.classList.toggle('on',ascOn)});
       const fs=$('[data-asc-fs]',asc);if(fs)fs.setAttribute('aria-label',document.fullscreenElement?'Salir de pantalla completa':'Pantalla completa')};
     const ascFrame=t=>{if(!ascRun)return;const dt=Math.min(.25,(t-ascT)/1000);ascT=t;ascAcc+=ascSp*dt;const px=Math.floor(ascAcc);if(px>=1){ascAcc-=px;const y0=scrollY;window.scrollBy(0,px);if(Math.abs(scrollY-y0)<1&&scrollY>100){ascRun=false;ascPaint();return}}ascRaf=requestAnimationFrame(ascFrame)};
     const ascPlay=()=>{if(ascRun)return;ascRun=true;ascT=performance.now();ascAcc=0;ascPaint();ascRaf=requestAnimationFrame(ascFrame)};
