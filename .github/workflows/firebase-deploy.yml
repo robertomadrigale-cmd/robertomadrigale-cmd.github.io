@@ -1,0 +1,27 @@
+# Publica la app en Firebase Hosting (rokaguitarrall.web.app) cada vez que se sube un cambio a main.
+# Usa la llave guardada en GitHub como secreto FIREBASE_SERVICE_ACCOUNT_ROKAGUITARRALL
+# (la crea `firebase init hosting:github`). Sin ese secreto, el paso se salta sin marcar error.
+name: Publicar en Firebase
+on:
+  push:
+    branches: [main]
+    paths: ['mastil/**', 'firebase.json']
+  workflow_dispatch:
+concurrency: firebase-deploy
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ROKAGUITARRALL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Falta la llave de Firebase
+        if: env.SA == ''
+        run: echo "::warning::Falta el secreto FIREBASE_SERVICE_ACCOUNT_ROKAGUITARRALL; no se publicó en Firebase."
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        if: env.SA != ''
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ROKAGUITARRALL }}
+          channelId: live
+          projectId: rokaguitarrall
