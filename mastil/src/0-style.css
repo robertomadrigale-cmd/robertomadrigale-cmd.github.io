@@ -1292,3 +1292,10 @@ html.pulse-on .ksg-lines{padding:0 52px}
 @media(max-width:420px){.ksg-tools{gap:6px}.ksg-tools .kmu{padding:10px;font-size:.8rem}.ksg-top{gap:8px}}
 @media(max-height:500px){.ksg-options{bottom:12px;max-height:calc(100% - 24px)}.ksg-bot{gap:4px}.ksg-lines{gap:12px}}
 @media(prefers-reduced-motion:reduce){.karaoke.live .kl.cur .pc.lit i,.ksg-row.cur .pc.lit i{animation:none;background-position:0 0}}
+
+/* revisar la nube */
+.cldiag{display:flex;flex-direction:column;gap:6px}.cldiag:empty{display:none}
+.cldr{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--hair,rgba(255,255,255,.1));border-radius:10px;font-size:.92em}
+.cldr>b{flex:none;font-size:.8em;padding:2px 8px;border-radius:99px;background:rgba(255,255,255,.08)}
+.cldr.ok>b{background:rgba(46,196,120,.18);color:#4fd68f}.cldr.bad>b{background:rgba(255,90,90,.18);color:#ff7a7a}
+.cldr span{min-width:0;overflow-wrap:anywhere}.cldr small{display:block;opacity:.7;margin-top:2px}
