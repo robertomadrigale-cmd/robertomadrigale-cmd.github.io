@@ -2520,7 +2520,7 @@ function importOld(){
 }
 
 /* ---------- información de la beta y reporte sin datos personales ---------- */
-const OM_BETA_VERSION='v20261130010452';
+const OM_BETA_VERSION='v20261130011715';
 let OM_LAST_ERROR='';
 const OM_PREVIOUS_ONERROR=typeof window!=='undefined'?window.onerror:null;
 if(typeof window!=='undefined')window.onerror=function(message,source,line,column,error){
@@ -6080,7 +6080,10 @@ function syncDTW(X,C,BS,E,k,pen,LY,V){
   // encoger dentro de la letra cuesta menos: lo que dura cada renglón cantado es lo más incierto de la estimación
   const squeeze=V?i=>LY[i]&&LY[i-1]?pen*.4:pen:()=>pen;
   const D=new Float32Array(M*N),B=new Uint8Array(M*N);
-  for(let j=0;j<N;j++)D[j]=cost(0,j)-.005*Math.min(j,64); // en empates (intro con el mismo acorde) entra lo más tarde
+  /* empezar tarde = saltarse el principio de la grabación. Antes era gratis: si la hoja no traía todas las partes,
+     al DTW le salía más barato brincarse el primer verso entero (con voz) y la letra entraba 1–2 min tarde.
+     Ahora saltarse pulsos con voz cuesta; la intro sin voz casi no (y en empates sigue entrando lo más tarde). */
+  let skip=0;for(let j=0;j<N;j++){D[j]=cost(0,j)-.005*Math.min(j,64)+skip;skip+=V?(E[j]<eMed*.06?0:.5*Math.max(0,V[j]-.3)):0}
   for(let i=1;i<M;i++){const r=i*N,rp=r-N;D[r]=D[rp]+pen+cost(i,0);B[r]=2;
     for(let j=1;j<N;j++){const ci=cost(i,j),a=D[rp+j-1]+ci,b=D[r+j-1]+wait(i,j),c=D[rp+j]+squeeze(i)+ci;let m=a,s=0;if(b<m){m=b;s=1}if(c<m){m=c;s=2}D[r+j]=m;B[r+j]=s}}
   let jb=0;const L=(M-1)*N;for(let j=1;j<N;j++)if(D[L+j]<D[L+jb])jb=j;
