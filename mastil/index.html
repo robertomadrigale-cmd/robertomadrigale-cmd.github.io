@@ -2171,7 +2171,7 @@ WID.openchords={
   view:s=>{const c=OC[s.i],{d,m}=ocDots(c),cf=chordFing(c[2]);d.forEach(x=>{x.fg=cf.fg[x.s]});return fretboard({to:5,dots:d,muted:m,barre:cf.barre,label:'Acorde '+c[0]})+`<p class="cap"><b>${c[0]}</b>: ${c[2].map(f=>f==null?'x':f).join(' ')} (cuerdas 6 a 1). Raíz en rojo; × = no se toca.</p><div class="row-act">${playBtn(ocMidi(c),'chord','Escuchar')}</div>`}};
 
 /* ---------- información de la beta y reporte sin datos personales ---------- */
-const OM_BETA_VERSION='v20261130003312';
+const OM_BETA_VERSION='v20261130005810';
 let OM_LAST_ERROR='';
 const OM_PREVIOUS_ONERROR=typeof window!=='undefined'?window.onerror:null;
 if(typeof window!=='undefined')window.onerror=function(message,source,line,column,error){
@@ -4681,7 +4681,7 @@ function viewSongPlay(id,slow){
     <p class="cap" id="ksgmixlabel"></p><div class="kmutes" id="ksgmutes"></div>
     <p class="cap">¿La letra va adelantada o atrasada?</p><div class="ksg-toggles ksg-off"><button class="kmu" data-stoff="-1" aria-label="Encender la letra antes">‹ Antes</button><b id="ksgoff" aria-live="polite">0.00 s</b><button class="kmu" data-stoff="1" aria-label="Encender la letra después">Después ›</button></div>
    </div>
-   <div class="ksg-wait" id="ksgwait" hidden><span id="ksgwt"></span><div class="kprog"><i id="ksgwp"></i></div><button class="kmu" data-stskip>Saltar a la letra</button></div>
+   <div class="ksg-wait" id="ksgwait" hidden><span id="ksgwt"></span><div class="kprog"><i id="ksgwp"></i></div><div class="row" style="justify-content:center;gap:8px"><button class="kmu on" data-stnow>Ya están cantando</button><button class="kmu" data-stskip>Saltar a la letra</button></div></div>
    <div class="ksg-bot"><div class="kprog"><i id="ksgp"></i></div><div class="ksg-tools"><button class="kmu" data-stchords>Acordes</button><button class="kmu" data-t="band"><span>Música</span></button><button class="kmu" data-stoptions aria-controls="ksgoptions" aria-expanded="false">${KIC.mas}Opciones</button></div><div class="ksg-ctl"><button class="kic" data-step="-1" aria-label="Renglón anterior">${KIC.prev}</button><button class="kplayb" data-stgo aria-label="Empezar">${IC.play}</button><button class="kic" data-step="1" aria-label="Renglón siguiente">${KIC.next}</button></div></div>
   </div>
   <div class="kdock"><div class="kasc" id="kasc" hidden role="group" aria-label="Desplazamiento automático"><button class="kic" data-asc-go aria-label="Pausar o seguir">${IC.play}</button><div class="seg" id="kascsp">${[[4,'1'],[8,'2'],[14,'3'],[24,'4'],[40,'5'],[65,'6']].map(([v,l])=>`<button data-asc-sp="${v}" aria-pressed="false" aria-label="Velocidad ${l}">${l}</button>`).join('')}</div><button class="kic" data-asc-fs aria-label="Pantalla completa">${KIC.full}</button><button class="kic" data-asc-x aria-label="Cerrar desplazamiento">${IC.x||'×'}</button></div><div class="kviews" role="tablist" aria-label="Vista">${[['letras','Letras'],['acordes','Acordes'],['formas','Formas'],['pistas','Pistas']].filter(([v])=>v!=='formas'||INST.id!=='bateria').map(([v,l])=>`<button role="tab" data-view="${v}" aria-selected="false">${KIC[v]}<span>${l}</span></button>`).join('')}</div>
@@ -4915,6 +4915,12 @@ function viewSongPlay(id,slow){
       if(e.target.closest('[data-stopen]')){stgOpen();return}
       if(e.target.closest('[data-stx]')){stgClose();return}
       if(e.target.closest('[data-stskip]')){if(O.playing&&WAIT){O.el.currentTime=Math.max(0,WAIT.to-2.5);O.last=-99}return}
+      // la sincronización puso la letra demasiado tarde: el renglón que sigue empieza AHORA y los de después se recorren igual
+      if(e.target.closest('[data-stnow]')){if(!O.playing||!WAIT)return;const g=lineIdx(WAIT.li),now=O.last,t0=g>=0?lineT(g):null;if(t0==null)return;const d=now-t0,raw0=lineRaw(g);
+        const T=DB.ksync[SK()]=Object.assign({},DB.ksync[SK()]||{});if(T[TL.lines[g].li]==null)T[TL.lines[g].li]=raw0;
+        for(let i=g;i<TL.lines.length;i++){const li=TL.lines[i].li;if(T[li]!=null)T[li]=+(T[li]+d).toFixed(3);if(O.lend&&O.lend[li]!=null)O.lend[li]=+(O.lend[li]+d).toFixed(2)}
+        const x=(O.ancs||{})[SK()];if(x&&x.a)x.a=x.a.map(([b,t])=>t>=raw0-.05?[b,+(t+d).toFixed(3)]:[b,t]);
+        save();recIDB();WAIT=null;$('#ksgwait',r).hidden=true;buildO();O.last=-99;toast(logo()+`<span>Listo: la letra se movió ${Math.abs(d).toFixed(1)} s ${d<0?'antes':'después'}. Si otro renglón queda mal, vuelve a tocar «Ya están cantando» cuando aparezca o usa «A mano».</span>`,6000);return}
       if(e.target.closest('[data-stgo]')){go();return}
       const sof=e.target.closest('[data-stoff]');if(sof){const d=+sof.dataset.stoff;
         if(recMode()){DB.ksyncOff=DB.ksyncOff||{};DB.ksyncOff[SK()]=+((+DB.ksyncOff[SK()]||0)+d*.05).toFixed(2);save();buildO();O.last=-99}
@@ -5085,7 +5091,7 @@ function viewSongPlay(id,slow){
       if(now!=null)for(const o of OEV){if(o.e.type!=='lit')continue;if(o.t>now){nx=o;break}pv=o}
       const from=pv?pv.t+(pv.sd||.6):0;
       if(!nx||nx.t-from<6||now<(pv?from+1:0)||nx.t-now<.3){if(WAIT){WAIT=null;box.hidden=true}return}
-      const s=Math.ceil((nx.t-now)/(st.sp||1)),txt=`La letra entra en ${s} s`;WAIT={to:nx.t};box.hidden=false;
+      const s=Math.ceil((nx.t-now)/(st.sp||1)),txt=`La letra entra en ${s} s`;WAIT={to:nx.t,li:nx.e.li};box.hidden=false;
       const t=$('#ksgwt',r);if(t.textContent!==txt){t.textContent=txt;$('#kpos',r).textContent=txt}
       $('#ksgwp',r).style.width=Math.max(0,Math.min(1,(now-from)/(nx.t-from)))*100+'%'};
     // reloj suave: currentTime avanza a saltos en varios navegadores; entre saltos se estima con el reloj del sistema
