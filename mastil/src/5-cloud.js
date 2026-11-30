@@ -12,11 +12,15 @@ const SYNC=[...SONGK,...(INST.id==='bateria'?['stars','best','hist','ses','setli
 async function cloudInit(){
   if(!cloudOn()||CLOUD.app)return;
   try{
-    const [A,U,F]=await Promise.all([import(FBU('app')),import(FBU('auth')),import(FBU('firestore'))]);
+    /* La base es de edición Enterprise: con el SDK completo las escrituras se quedan esperando para siempre
+       (su canal de escritura no responde). La versión «lite» lee y escribe por peticiones normales y sí funciona.
+       El SDK completo se carga aparte solo para escuchar cambios en vivo (eso sí funciona); si falla, se pregunta cada rato. */
+    const [A,U,F]=await Promise.all([import(FBU('app')),import(FBU('auth')),import(FBU('firestore-lite'))]);
     CLOUD.M={...A,...U,...F};const M=CLOUD.M;
     // el inicio de sesión va por rokaguitarrall.firebaseapp.com: es la dirección que Google tiene registrada (otra da «redirect_uri_mismatch»)
     CLOUD.app=M.initializeApp(FIREBASE_CONFIG);CLOUD.auth=M.getAuth(CLOUD.app);CLOUD.db=FIRESTORE_DB?M.getFirestore(CLOUD.app,FIRESTORE_DB):M.getFirestore(CLOUD.app);
     if(window.__FB_EMU){M.connectAuthEmulator(CLOUD.auth,window.__FB_EMU.auth,{disableWarnings:true});M.connectFirestoreEmulator(CLOUD.db,window.__FB_EMU.host,window.__FB_EMU.port)}
+    import(FBU('firestore')).then(L=>{const db=FIRESTORE_DB?L.getFirestore(CLOUD.app,FIRESTORE_DB):L.getFirestore(CLOUD.app);if(window.__FB_EMU)L.connectFirestoreEmulator(db,window.__FB_EMU.host,window.__FB_EMU.port);CLOUD.L={...L,db};if(CLOUD.user)cloudListen()}).catch(e=>console.warn('nube: sin cambios en vivo',e));
     try{await M.getRedirectResult(CLOUD.auth)}catch(e){}
     M.onAuthStateChanged(CLOUD.auth,async u=>{CLOUD.user=u;CLOUD.ready=true;CLOUD.groups=null;if(u){welcomeClose(true);try{await cloudTO(cloudPull(),45000)}catch(e){CLOUD.err=e&&e.msg||cloudMsg(e);CLOUD.serr=CLOUD.err;console.warn('nube',e)}cloudListen()}else{cloudUnlisten();CLOUD.group=null;welcomeShow()}cloudRefresh()});
   }catch(e){CLOUD.err='No se pudo conectar con la nube. Revisa tu internet.';CLOUD.ready=true;cloudRefresh()}
@@ -129,12 +133,22 @@ async function cloudPush(now){
   return CLOUD.pushing;
 }
 // en vivo: lo que cambia en otro dispositivo llega aquí sin recargar
-function cloudUnlisten(){(CLOUD.un||[]).forEach(f=>{try{f()}catch(e){}});CLOUD.un=[];CLOUD.rs={};CLOUD.rm=null}
+// preguntar a la nube cada 2 minutos y al volver a la app (por si los cambios en vivo no llegan)
+async function cloudPoll(){if(!CLOUD.user||CLOUD.pushing||document.visibilityState==='hidden')return;const M=CLOUD.M,uid=CLOUD.user.uid;
+  try{let ch=false,cs=false;const x=await cloudTO(M.getDoc(uref()),20000);if(CLOUD.user&&CLOUD.user.uid===uid&&x.exists()&&applyMain(x.data()))ch=true;
+    const q=await cloudTO(M.getDocs(scol()),30000);if(!CLOUD.user||CLOUD.user.uid!==uid)return;q.forEach(d=>{const raw=d.data();if(applySong(fsDec(raw))){ch=true;cs=true}CLOUD.rs[d.id]=cj(raw)});
+    syncStamp();if(ch)syncRemote(cs);else{CLOUD.last=Date.now();CLOUD.serr='';syncInfo()}}catch(e){console.warn('nube: revisar',e)}}
+function cloudPollOn(){clearInterval(CLOUD.pollT);CLOUD.pollT=setInterval(()=>{if(!CLOUD.live)cloudPoll()},120000)}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&CLOUD.user)setTimeout(cloudPoll,800)});
+function cloudUnlisten(){clearInterval(CLOUD.pollT);(CLOUD.un||[]).forEach(f=>{try{f()}catch(e){}});CLOUD.un=[];CLOUD.rs={};CLOUD.rm=null}
 function cloudListen(){
-  if(!CLOUD.user)return;cloudUnlisten();const M=CLOUD.M,uid=CLOUD.user.uid,fail=e=>{CLOUD.serr=cloudMsg(e);console.warn('nube',e);syncInfo()};
+  if(!CLOUD.user)return;cloudUnlisten();const uid=CLOUD.user.uid;cloudPollOn();
+  const L=CLOUD.L;if(!L)return;   // sin SDK de cambios en vivo: solo se pregunta cada rato
+  const fail=e=>{console.warn('nube: cambios en vivo',e);CLOUD.live=false};CLOUD.live=true;
+  const M=L,lref=M.doc(L.db,'users',uid),lcol=M.collection(L.db,'users',uid,SCOL);
   CLOUD.un=[
-    M.onSnapshot(uref(),x=>{if(!CLOUD.user||CLOUD.user.uid!==uid||x.metadata.hasPendingWrites||!x.exists())return;syncStamp();if(applyMain(x.data()))syncRemote(false)},fail),
-    M.onSnapshot(scol(),q=>{if(!CLOUD.user||CLOUD.user.uid!==uid)return;let ch=false;syncStamp();
+    M.onSnapshot(lref,x=>{if(!CLOUD.user||CLOUD.user.uid!==uid||x.metadata.hasPendingWrites||!x.exists())return;syncStamp();if(applyMain(x.data()))syncRemote(false)},fail),
+    M.onSnapshot(lcol,q=>{if(!CLOUD.user||CLOUD.user.uid!==uid)return;let ch=false;syncStamp();
       q.docChanges().forEach(c=>{if(c.type==='removed'||c.doc.metadata.hasPendingWrites)return;const raw=c.doc.data();if(applySong(fsDec(raw)))ch=true;CLOUD.rs[c.doc.id]=cj(raw)});
       if(ch)syncRemote(true)},fail)];
 }
@@ -315,7 +329,8 @@ async function cloudDiag(el){
   await step('Tus canciones',async()=>{const q=await M.getDocs(scol());let n=0;q.forEach(x=>{const d=x.data();if(d&&!d.del)n++});return`${n} en la nube · ${(DB.songs||[]).length} en este dispositivo`});
   await step('Tus grabaciones',async()=>{const q=await M.getDocs(M.collection(CLOUD.db,'users',u.uid,'audio'));const L=await localRecs();const C=new Set();q.forEach(x=>C.add(x.id));const miss=L.filter(id=>!C.has(audKey(id))).length;return`${C.size} en la nube · ${L.length} en este dispositivo${miss?` · ${miss} sin subir (usa «Subir todo»)`:''}`},30000);
   await step('Tus dispositivos',async()=>{const q=await M.getDocs(M.collection(CLOUD.db,'users',u.uid,'devices'));const a=[];q.forEach(x=>{const d=x.data();a.push(`${esc(d.name||'?')}${x.id===devId()?' (este)':''} · ${ago(d.seen)}`)});return a.join('<br>')||'Solo este'});
-  await step('Cambios en vivo',()=>new Promise((ok,no)=>{const un=M.onSnapshot(uref(),x=>{un();ok(x.metadata.fromCache?'Conectado (con datos guardados)':'Conectado')},e=>no(e))}),12000);
+  if(CLOUD.L)await step('Cambios en vivo',()=>new Promise((ok,no)=>{const L=CLOUD.L,un=L.onSnapshot(L.doc(L.db,'users',u.uid),x=>{un();ok(x.metadata.fromCache?'Conectado (con datos guardados)':'Conectado')},e=>no(e))}),12000);
+  else diagRow(el,null,'Cambios en vivo','No cargaron; la app revisa la nube cada 2 minutos y al volver a abrirla');
 }
 async function cloudForce(el){
   if(el)el.innerHTML='';const M=CLOUD.M,u=CLOUD.user;if(!u){diagRow(el,false,'No has entrado a tu cuenta.');return}
