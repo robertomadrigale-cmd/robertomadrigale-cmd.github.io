@@ -1,27 +1,28 @@
 # Publica la app en Firebase Hosting (rokaguitarrall.web.app) cada vez que se sube un cambio a main.
-# Usa la llave guardada en GitHub como secreto FIREBASE_SERVICE_ACCOUNT_ROKAGUITARRALL
-# (la crea `firebase init hosting:github`). Sin ese secreto, el paso se salta sin marcar error.
+# Sin llaves guardadas: GitHub se identifica ante Google Cloud con Workload Identity Federation
+# (pool «github», proveedor «github», cuenta om-deploy@rokaguitarrall.iam.gserviceaccount.com; se crean una vez en Cloud Shell).
 name: Publicar en Firebase
 on:
   push:
     branches: [main]
-    paths: ['mastil/**', 'firebase.json']
+    paths: ['mastil/**', 'firebase.json', 'firestore.rules', 'storage.rules']
   workflow_dispatch:
 concurrency: firebase-deploy
+permissions:
+  contents: read
+  id-token: write
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    env:
-      SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ROKAGUITARRALL }}
     steps:
       - uses: actions/checkout@v4
-      - name: Falta la llave de Firebase
-        if: env.SA == ''
-        run: echo "::warning::Falta el secreto FIREBASE_SERVICE_ACCOUNT_ROKAGUITARRALL; no se publicó en Firebase."
-      - uses: FirebaseExtended/action-hosting-deploy@v0
-        if: env.SA != ''
+      - uses: google-github-actions/auth@v2
         with:
-          repoToken: ${{ secrets.GITHUB_TOKEN }}
-          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ROKAGUITARRALL }}
-          channelId: live
-          projectId: rokaguitarrall
+          workload_identity_provider: projects/804560385041/locations/global/workloadIdentityPools/github/providers/github
+          service_account: om-deploy@rokaguitarrall.iam.gserviceaccount.com
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Publicar
+        run: |
+          for i in 1 2 3 4; do npx -y firebase-tools@13.29.1 deploy --only hosting,firestore,storage --project rokaguitarrall --non-interactive && exit 0; echo "Reintentando ($i)"; sleep 10; done; exit 1
