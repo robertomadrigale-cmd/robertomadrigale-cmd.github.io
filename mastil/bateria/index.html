@@ -2520,7 +2520,7 @@ function importOld(){
 }
 
 /* ---------- información de la beta y reporte sin datos personales ---------- */
-const OM_BETA_VERSION='v20261130011715';
+const OM_BETA_VERSION='v20261130012351';
 let OM_LAST_ERROR='';
 const OM_PREVIOUS_ONERROR=typeof window!=='undefined'?window.onerror:null;
 if(typeof window!=='undefined')window.onerror=function(message,source,line,column,error){
@@ -2859,20 +2859,32 @@ cloudInit();
    sincronización llegan a tus otros dispositivos. DB.kaudio[id] = tamaño (sube a la nube con las canciones). */
 const AUD_CH=700*1024,audKey=id=>String(id).replace(/[\/.#$\[\]]/g,'_');
 const cloudAudioOn=()=>!!(typeof CLOUD!=='undefined'&&CLOUD.user&&CLOUD.M);
+/* Desde dic 2026 el audio va en Firebase Storage (users/{uid}/audio/{id}); en Firestore solo queda su ficha
+   (nombre, tipo, tamaño, st:1 y la sincronización). En la base Enterprise cada pedazo de 700 KB gastaba cientos de
+   unidades de escritura y acababa el límite del día. Las grabaciones viejas (en pedazos) se siguen leyendo y, al
+   bajarlas, se pasan solas a Storage. */
+async function cloudST(){if(CLOUD.ST)return CLOUD.ST;const S=await import(FBU('storage'));CLOUD.ST={...S,st:S.getStorage(CLOUD.app)};return CLOUD.ST}
+const audPath=id=>`users/${CLOUD.user.uid}/audio/${audKey(id)}`;
 async function cloudAudioPut(id,blob,extra,prog){
-  if(!cloudAudioOn())return false;const M=CLOUD.M,base=['users',CLOUD.user.uid,'audio',audKey(id)],buf=new Uint8Array(await blob.arrayBuffer()),n=Math.max(1,Math.ceil(buf.length/AUD_CH));
-  for(let i=0;i<n;i++){await M.setDoc(M.doc(CLOUD.db,...base,'parts',String(i)),{b:M.Bytes.fromUint8Array(buf.subarray(i*AUD_CH,(i+1)*AUD_CH))});if(prog)prog((i+1)/n)}
-  await M.setDoc(M.doc(CLOUD.db,...base),Object.assign({name:blob.name||'grabacion',type:blob.type||'audio/mpeg',size:buf.length,n,updated:M.serverTimestamp()},extra||{}));
-  DB.kaudio=DB.kaudio||{};DB.kaudio[id]=buf.length;save();return true;
+  if(!cloudAudioOn())return false;const M=CLOUD.M,S=await cloudST(),type=blob.type||'audio/mpeg';
+  await new Promise((ok,no)=>{const t=S.uploadBytesResumable(S.ref(S.st,audPath(id)),blob,{contentType:type});
+    t.on('state_changed',x=>{if(prog&&x.totalBytes)prog(Math.min(.99,x.bytesTransferred/x.totalBytes))},no,ok)});
+  await M.setDoc(M.doc(CLOUD.db,'users',CLOUD.user.uid,'audio',audKey(id)),Object.assign({name:blob.name||'grabacion',type,size:blob.size,n:0,st:1,updated:M.serverTimestamp()},extra||{}));
+  if(prog)prog(1);DB.kaudio=DB.kaudio||{};DB.kaudio[id]=blob.size;save();return true;
 }
 async function cloudAudioMeta(id,extra){if(!cloudAudioOn()||!(DB.kaudio||{})[id])return;const M=CLOUD.M;try{await M.setDoc(M.doc(CLOUD.db,'users',CLOUD.user.uid,'audio',audKey(id)),extra,{merge:true})}catch(e){}}
 async function cloudAudioGet(id,prog){
-  if(!cloudAudioOn())return null;const M=CLOUD.M,base=['users',CLOUD.user.uid,'audio',audKey(id)],s=await M.getDoc(M.doc(CLOUD.db,...base));if(!s.exists())return null;
-  const d=s.data(),parts=[];for(let i=0;i<d.n;i++){const p=await M.getDoc(M.doc(CLOUD.db,...base,'parts',String(i)));if(!p.exists())throw new Error('Falta un pedazo de la grabación en la nube.');parts.push(p.data().b.toUint8Array());if(prog)prog((i+1)/d.n)}
-  return{blob:new Blob(parts,{type:d.type||'audio/mpeg'}),meta:d};
+  if(!cloudAudioOn())return null;const M=CLOUD.M,base=['users',CLOUD.user.uid,'audio',audKey(id)],s=await M.getDoc(M.doc(CLOUD.db,...base));if(!s.exists())return null;const d=s.data();
+  if(d.st){const S=await cloudST();if(prog)prog(.05);const b=await S.getBlob(S.ref(S.st,audPath(id)));if(prog)prog(1);return{blob:new Blob([b],{type:d.type||'audio/mpeg'}),meta:d}}
+  const parts=[];for(let i=0;i<d.n;i++){const p=await M.getDoc(M.doc(CLOUD.db,...base,'parts',String(i)));if(!p.exists())throw new Error('Falta un pedazo de la grabación en la nube.');parts.push(p.data().b.toUint8Array());if(prog)prog((i+1)/d.n)}
+  const blob=new Blob(parts,{type:d.type||'audio/mpeg'});
+  // se pasa a Storage y se borran los pedazos (sin esperar)
+  (async()=>{try{const b=blob;try{Object.defineProperty(b,'name',{value:d.name||'grabacion'})}catch(e){}const ex={};if(d.rec)ex.rec=d.rec;await cloudAudioPut(id,b,ex);for(let i=0;i<d.n;i++)await M.deleteDoc(M.doc(CLOUD.db,...base,'parts',String(i)))}catch(e){console.warn('nube: pasar grabación a Storage',e)}})();
+  return{blob,meta:d};
 }
 async function cloudAudioDel(id){
   if(DB.kaudio){delete DB.kaudio[id];save()}if(!cloudAudioOn())return;const M=CLOUD.M,base=['users',CLOUD.user.uid,'audio',audKey(id)];
+  try{const S=await cloudST();await S.deleteObject(S.ref(S.st,audPath(id)))}catch(e){}
   try{const s=await M.getDoc(M.doc(CLOUD.db,...base));const n=s.exists()?s.data().n||0:0;for(let i=0;i<n;i++)await M.deleteDoc(M.doc(CLOUD.db,...base,'parts',String(i)));await M.deleteDoc(M.doc(CLOUD.db,...base))}catch(e){}
 }
 // espera a que la cuenta esté lista (al abrir la app tarda un momento)
@@ -2880,7 +2892,7 @@ function cloudWhenReady(cb,tries){tries=tries??20;if(cloudAudioOn())return cb();
 
 /* ---------- revisar la nube paso a paso y volver a subir todo ---------- */
 function diagRow(el,ok,t,d){if(!el)return;el.insertAdjacentHTML('beforeend',`<div class="cldr ${ok===true?'ok':ok===false?'bad':''}"><b>${ok===true?'Bien':ok===false?'Falla':'…'}</b><span>${t}${d?`<small>${d}</small>`:''}</span></div>`)}
-const diagErr=e=>{const c=(e&&e.code)||'';return(c==='permission-denied'?'Sin permiso: falta publicar las reglas de la base de datos.':e&&e.msg?e.msg:cloudMsg(e))+(c&&c!=='x'?` (${esc(c)})`:'')};
+const diagErr=e=>{const c=(e&&e.code)||'';return(/storage\/(bucket-not-found|unknown|project-not-found)/.test(c)?'Falta activar Storage en la consola de Firebase.':c==='storage/unauthorized'?'Sin permiso: falta publicar las reglas de Storage.':c==='permission-denied'?'Sin permiso: falta publicar las reglas de la base de datos.':e&&e.msg?e.msg:cloudMsg(e))+(c&&c!=='x'?` (${esc(c)})`:'')};
 function devName(){const u=navigator.userAgent;return(/iPhone/.test(u)?'iPhone':/iPad|Macintosh.*Mobile/.test(u)?'iPad':/Android/.test(u)?((u.match(/;\s*([^;)]+)\s+Build/)||[])[1]||'Android'):/Windows/.test(u)?'PC Windows':/Mac/.test(u)?'Mac':'Otro')}
 function devId(){try{let d=localStorage.getItem('om-dev');if(!d){d=Math.random().toString(36).slice(2,10);localStorage.setItem('om-dev',d)}return d}catch(e){return'x'}}
 async function localRecs(){try{const db=await slowIDB();const keys=await new Promise((ok,no)=>{const q=db.transaction('f').objectStore('f').getAllKeys();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});return keys.filter(k=>/^orig:/.test(k)).map(k=>k.slice(5))}catch(e){return[]}}
@@ -2890,6 +2902,8 @@ async function cloudDiag(el){
   const step=async(t,fn,ms)=>{try{const d=await cloudTO(fn(),ms||15000);diagRow(el,true,t,d);return true}catch(e){diagRow(el,false,t,diagErr(e));console.warn('diagnóstico',t,e);return false}};
   if(!await step('Leer tu progreso de la nube',async()=>{const x=await M.getDoc(uref());return x.exists()?'Hay progreso guardado':'Todavía no hay nada guardado en tu cuenta'}))return;
   await step('Guardar en la nube',async()=>{await M.setDoc(M.doc(CLOUD.db,'users',u.uid,'devices',devId()),{name:devName(),app:INST.id,seen:M.serverTimestamp(),songs:(DB.songs||[]).length},{merge:true});return'Este dispositivo: '+esc(devName())});
+  await step('Guardar archivos de audio',async()=>{const S=await cloudST(),r=S.ref(S.st,`users/${u.uid}/prueba.txt`);await S.uploadBytes(r,new Blob(['ok'],{type:'text/plain'}));
+    try{await S.getBlob(r)}catch(e){throw{code:'x',msg:'Sube, pero el navegador no puede bajarlo: falta configurar CORS del almacenamiento.'}}return'Sube y baja bien'},20000);
   await step('Tus canciones',async()=>{const q=await M.getDocs(scol());let n=0;q.forEach(x=>{const d=x.data();if(d&&!d.del)n++});return`${n} en la nube · ${(DB.songs||[]).length} en este dispositivo`});
   await step('Tus grabaciones',async()=>{const q=await M.getDocs(M.collection(CLOUD.db,'users',u.uid,'audio'));const L=await localRecs();const C=new Set();q.forEach(x=>C.add(x.id));const miss=L.filter(id=>!C.has(audKey(id))).length;return`${C.size} en la nube · ${L.length} en este dispositivo${miss?` · ${miss} sin subir (usa «Subir todo»)`:''}`},30000);
   await step('Tus dispositivos',async()=>{const q=await M.getDocs(M.collection(CLOUD.db,'users',u.uid,'devices'));const a=[];q.forEach(x=>{const d=x.data();a.push(`${esc(d.name||'?')}${x.id===devId()?' (este)':''} · ${ago(d.seen)}`)});return a.join('<br>')||'Solo este'});
