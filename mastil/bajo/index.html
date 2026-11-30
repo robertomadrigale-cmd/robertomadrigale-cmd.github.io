@@ -2176,7 +2176,7 @@ function bassAdaptView(v){
 }
 
 /* ---------- información de la beta y reporte sin datos personales ---------- */
-const OM_BETA_VERSION='v20261130005810';
+const OM_BETA_VERSION='v20261130010452';
 let OM_LAST_ERROR='';
 const OM_PREVIOUS_ONERROR=typeof window!=='undefined'?window.onerror:null;
 if(typeof window!=='undefined')window.onerror=function(message,source,line,column,error){
@@ -2390,7 +2390,7 @@ async function cloudInit(){
   }catch(e){CLOUD.err='No se pudo conectar con la nube. Revisa tu internet.';CLOUD.ready=true;cloudRefresh()}
 }
 function cloudRefresh(){const h=location.hash;if(h===''||h==='#/'||h.startsWith('#/cuenta'))route()}
-function cloudMsg(e){const c=(e&&e.code)||'';return{'auth/invalid-email':'Ese correo no es válido.','auth/missing-password':'Escribe una contraseña.','auth/weak-password':'La contraseña debe tener al menos 6 caracteres.','auth/email-already-in-use':'Ese correo ya tiene cuenta: usa «Entrar».','auth/invalid-credential':'Correo o contraseña incorrectos.','auth/wrong-password':'Correo o contraseña incorrectos.','auth/user-not-found':'No hay una cuenta con ese correo: usa «Crear cuenta».','auth/too-many-requests':'Demasiados intentos. Espera unos minutos.','auth/network-request-failed':'Sin conexión. Intenta cuando tengas internet.','auth/popup-closed-by-user':'Se cerró la ventana antes de terminar.','permission-denied':'No tienes permiso para esa acción.','unavailable':'Sin conexión con la nube. Intenta de nuevo.'}[c]||'Algo salió mal. Intenta de nuevo.'}
+function cloudMsg(e){const c=(e&&e.code)||'';return{'auth/invalid-email':'Ese correo no es válido.','auth/missing-password':'Escribe una contraseña.','auth/weak-password':'La contraseña debe tener al menos 6 caracteres.','auth/email-already-in-use':'Ese correo ya tiene cuenta: usa «Entrar».','auth/invalid-credential':'Correo o contraseña incorrectos.','auth/wrong-password':'Correo o contraseña incorrectos.','auth/user-not-found':'No hay una cuenta con ese correo: usa «Crear cuenta».','auth/too-many-requests':'Demasiados intentos. Espera unos minutos.','auth/network-request-failed':'Sin conexión. Intenta cuando tengas internet.','auth/popup-closed-by-user':'Se cerró la ventana antes de terminar.','permission-denied':'No tienes permiso para esa acción.','unavailable':'Sin conexión con la nube. Intenta de nuevo.','resource-exhausted':'Se acabó el límite gratis de hoy de tu base de datos en Firebase. Se reinicia cada día; mientras, lo nuevo se queda en este dispositivo.'}[c]||'Algo salió mal. Intenta de nuevo.'}
 function mergeVal(a,b){
   if(a==null)return b;if(b==null)return a;
   if(typeof a==='number'&&typeof b==='number')return Math.max(a,b);
@@ -2415,9 +2415,9 @@ const scol=()=>CLOUD.M.collection(CLOUD.db,'users',CLOUD.user.uid,SCOL);
 function cj(v){if(v===undefined)return'null';if(v===null||typeof v!=='object')return JSON.stringify(v);if(Array.isArray(v))return'['+v.map(cj).join(',')+']';if(v.toDate)return JSON.stringify(+v.toDate());return'{'+Object.keys(v).filter(k=>v[k]!==undefined&&typeof v[k]!=='function').sort().map(k=>JSON.stringify(k)+':'+cj(v[k])).join(',')+'}'}
 // Firestore no acepta undefined, NaN ni arreglos dentro de arreglos: se limpian (y los anidados viajan como texto)
 function fsEnc(v){if(v===undefined||typeof v==='function')return undefined;if(typeof v==='number')return isFinite(v)?v:null;
-  if(Array.isArray(v)){if(v.some(x=>Array.isArray(x)))return{$j:JSON.stringify(v)};return v.map(x=>{const y=fsEnc(x);return y===undefined?null:y})}
-  if(v&&typeof v==='object'){if(v.toDate)return v;const o={};for(const k in v){if(k===''||/^__.*__$/.test(k))continue;const y=fsEnc(v[k]);if(y!==undefined)o[k]=y}return o}return v}
-function fsDec(v){if(Array.isArray(v))return v.map(fsDec);if(v&&typeof v==='object'){if(v.toDate)return v;const ks=Object.keys(v);if(ks.length===1&&ks[0]==='$j'&&typeof v.$j==='string'){try{return JSON.parse(v.$j)}catch(e){return null}}const o={};for(const k of ks)o[k]=fsDec(v[k]);return o}return v}
+  if(Array.isArray(v)){if(v.some(x=>Array.isArray(x)))return{_jsonv:JSON.stringify(v)};return v.map(x=>{const y=fsEnc(x);return y===undefined?null:y})}
+  if(v&&typeof v==='object'){if(v.toDate)return v;const o={};for(const k in v){if(k===''||/^__.*__$/.test(k)||/^\$/.test(k))continue;const y=fsEnc(v[k]);if(y!==undefined)o[k]=y}return o}return v}
+function fsDec(v){if(Array.isArray(v))return v.map(fsDec);if(v&&typeof v==='object'){if(v.toDate)return v;const ks=Object.keys(v);if(ks.length===1&&(ks[0]==='$j'||ks[0]==='_jsonv')&&typeof v[ks[0]]==='string'){try{return JSON.parse(v[ks[0]])}catch(e){return null}}const o={};for(const k of ks)o[k]=fsDec(v[k]);return o}return v}
 const baseOf=(k,e)=>k==='kmix'?'_mix':String(e).split('~')[0];
 let SNAP=null;
 function snapNow(){const m={};(DB.songs||[]).forEach(x=>{if(x&&x.id)m['s|'+x.id]=JSON.stringify(x)});SONGK.forEach(k=>{const o=DB[k];if(o&&typeof o==='object')for(const e in o)if(o[e]!==undefined)m['k|'+k+'|'+e]=JSON.stringify(o[e])});return m}
@@ -2475,8 +2475,8 @@ async function pushSongs(){
     try{await B.commit();part.forEach(([k,,j])=>CLOUD.rs[k]=j)}
     catch(e){if(e&&(e.code==='unavailable'||e.code==='permission-denied'||e.code==='unauthenticated'))throw e;
       // si un pedazo falla, una por una: así una canción con problema no detiene a las demás
-      for(const[k,enc,j] of part){try{await M.setDoc(M.doc(scol(),k),enc);CLOUD.rs[k]=j}catch(e2){bad++;console.warn('nube: canción',k,e2)}}}}
-  if(bad)throw{code:'x',msg:bad===1?'Una canción no se pudo subir a la nube.':bad+' canciones no se pudieron subir a la nube.'};
+      for(const[k,enc,j] of part){try{await M.setDoc(M.doc(scol(),k),enc);CLOUD.rs[k]=j}catch(e2){bad++;const so=(DB.songs||[]).find(x=>x&&audKey(x.id)===k),tt=so&&(/\{(?:title|t):([^}]*)\}/i.exec(so.src||'')||[])[1];CLOUD.badSong=`«${(tt||k).trim()}» (${e2&&e2.code||'error'}${/size|large|exceed/i.test(e2&&e2.message||'')?': muy grande':''})`;console.warn('nube: canción',k,e2)}}}}
+  if(bad)throw{code:'x',msg:(bad===1?'Una canción no se pudo subir a la nube: ':bad+' canciones no se pudieron subir a la nube; una es ')+(CLOUD.badSong||'')+'.'};
 }
 async function pushMain(){
   const M=CLOUD.M,u=CLOUD.user,progress={};PROGK.forEach(k=>{if(DB[k]!=null)progress[k]=DB[k]});
